@@ -39,7 +39,7 @@ Detector/
 | `NativeDetector` | /proc/self/maps (native), KSU syscall 0xDEADBEEF probe, dlopen probe, libc inline-hook check (memory vs disk) |
 | `IntegrityDetector` | Hardware Key Attestation (TEE/StrongBox) boot state + bypass heuristics |
 | `EmulatorDetector` | Build props, emulator device nodes, cpuinfo, missing sensors |
-| `DebugDetector` | JDWP debugger, ptrace TracerPid, Frida agent threads + maps (incl. repackaged gadget) |
+| `DebugDetector` | JDWP debugger, ptrace TracerPid, Frida agent threads + maps (incl. repackaged gadget), loopback instrumentation-server ports (Frida 27042/3, IDA `android_server` 23946/23000, gdbserver 5039 — catches a renamed server) |
 | `ToolingDetector` | Hail, Ice Box, Shizuku, Dhizuku, HMA, Lucky Patcher… — INFO only (not root proof) |
 | `AccessibilityDetector` | Third-party accessibility services (scam/dropper vector); HIGH if a remote-control app holds a11y. **Device-safety axis** |
 | `RemoteAccessDetector` | Remote-control (TeamViewer, AnyDesk, RustDesk…) + screen-mirror apps installed. **Device-safety axis** |

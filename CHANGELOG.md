@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.10.0] — SELinux kernel-policy detector + instrumentation-server port probe
+
+Two new detection capabilities, both validated false-positive-free on a real Samsung A51 (Android 13)
+and an Android 11 emulator.
+
+- **`SELinuxPolicyDetector`** (new `SELINUX` axis): queries the **global SELinux kernel policy** via
+  selinuxfs instead of files/mounts/props, so it survives Magisk DenyList / Shamiko (which hide files,
+  not the policy a root framework had to load).
+  - `selinux_policy_reloaded` (HIGH): `/sys/fs/selinux/status` shows the live policy was re-loaded after
+    boot — the fingerprint of `magiskpolicy --live` / `ksud` / `apd`. On-device: clean `policyload=0`,
+    a live reload → `policyload>=2`.
+  - `selinux_deny_unknown` (MEDIUM): non-stock `deny_unknown` (a recompiled/patched policy).
+  - `selinux_root_context` (HIGH): the loaded policy defines a root-framework SELinux type
+    (`u:r:magisk:s0`, `magisk_file`, `ksu_file`, `lsposed_file`, ...), proven via `security_check_context`.
+    Confirmed on a Magisk-rooted emulator: `magisk`/`magisk_file` present, `ksu_file` correctly absent.
+  - Optional readable-policy-blob scan for the same type names.
+
+- **`debug_instrumentation_port`** (HIGH): loopback **connect-probe** for on-device analysis servers —
+  Frida (27042/27043), IDA Pro `android_server` (23946/23000) and gdbserver (5039). An app can connect
+  to `127.0.0.1` even on Android 10+ where it cannot read `/proc/net/tcp`, and the port is the tool
+  default regardless of the server's file name, so this catches a **renamed** server. Validated: Frida
+  @27042 and IDA `android_server` @23946 each detected; with the ports closed there is no finding.
+
+**Honest scope:** an in-process W^X / anonymous-executable-memory heuristic for catching an
+anonymously-mapped Frida 16 agent was explored and **deliberately dropped** — it false-positives on ART
+(clean apps, including `system_server`, map unnamed rwx regions). A Frida agent injected anonymously into
+the app is therefore still only caught when it leaves a named mapping/thread; a reliable ART-safe
+in-process catch is future work. (objection runs on Frida, so it trips the existing Frida signals.)
+
 ## [1.9.5] — Anti-Frida redundancy (frida-gadget caught by a second, native signal)
 
 Emulator lab finding: a **frida-gadget** repackaged into the app (no root, no frida-server) was caught
