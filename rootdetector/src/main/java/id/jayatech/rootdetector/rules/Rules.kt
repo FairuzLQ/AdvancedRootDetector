@@ -496,4 +496,101 @@ internal object Rules {
         displayId != DEFAULT_DISPLAY_ID &&
             flags and DISPLAY_FLAG_PRIVATE == 0 &&
             flags and DISPLAY_FLAG_PRESENTATION != 0
+
+    // -------------------------------------------------------------------------
+    // SELinux kernel policy (selinuxfs) — DenyList/Shamiko-proof signals.
+    //
+    // Magisk/KernelSU/APatch all have to PATCH the live SELinux policy (magiskpolicy
+    // --live, ksud sepolicy, apd) so their daemons and injected code can run. That patch
+    // is visible in the kernel's loaded policy regardless of how well files, mounts and
+    // props are hidden from our mount namespace — the policy is global kernel state, not a
+    // file a root-hider can unmount. These rules operate on the raw selinuxfs bytes handed
+    // over by SELinuxPolicyDetector, so they stay Android-free and testable in the lab.
+    // -------------------------------------------------------------------------
+
+    /**
+     * Parsed `/sys/fs/selinux/status` page (kernel `struct selinux_status_t`, 20 bytes,
+     * native byte order): version, sequence, enforcing, policyload, deny_unknown.
+     */
+    data class SelinuxStatus(
+        val version: Int,
+        val sequence: Int,
+        val enforcing: Int,
+        val policyload: Int,
+        val denyUnknown: Int,
+    )
+
+    /** Parse the first 20 bytes of the selinux status page (little-endian; Android is LE). */
+    fun parseSelinuxStatus(bytes: ByteArray): SelinuxStatus? {
+        if (bytes.size < 20) return null
+        fun le(off: Int): Int =
+            (bytes[off].toInt() and 0xFF) or
+                ((bytes[off + 1].toInt() and 0xFF) shl 8) or
+                ((bytes[off + 2].toInt() and 0xFF) shl 16) or
+                ((bytes[off + 3].toInt() and 0xFF) shl 24)
+        return SelinuxStatus(le(0), le(4), le(8), le(12), le(16))
+    }
+
+    enum class SelinuxPolicyVerdict {
+        /** policyload/sequence match a clean AOSP boot — nothing patched the policy. */
+        CLEAN,
+        /** Softer anomaly: counters drifted from the clean baseline (possible live edit). */
+        SEQUENCE_ANOMALY,
+        /** The policy was (re)loaded after boot — the fingerprint of magiskpolicy/ksud/apd. */
+        POLICY_RELOADED,
+    }
+
+    /**
+     * Classify the status-page counters. `policyload` counts how many times a full policy image
+     * has been loaded into the kernel; `sequence` bumps on every such load *and* on every
+     * enforcing toggle (see the kernel's `selinux_notify_policy_change`). On a clean device init
+     * loads the policy once during early boot and then leaves it alone, so by the time an app
+     * runs `policyload` is 0 or 1 and `sequence` is within one step of it.
+     *
+     * Derived thresholds (measured on clean google_apis/AOSP images: policyload=0, sequence=0):
+     *  - `policyload > 1` → a policy image was loaded again after init's initial load, i.e. the
+     *    policy was live-patched. This is the high-confidence signal (HIGH).
+     *  - `sequence` running well ahead of `policyload` → setenforce was flipped after boot
+     *    (manual permissive/enforcing switch). Softer signal, kept conservative to avoid the
+     *    one legitimate enforcing transition some OEM ROMs perform at boot.
+     */
+    fun selinuxPolicyVerdict(s: SelinuxStatus): SelinuxPolicyVerdict = when {
+        s.policyload > 1 -> SelinuxPolicyVerdict.POLICY_RELOADED
+        s.sequence - s.policyload >= 2 -> SelinuxPolicyVerdict.SEQUENCE_ANOMALY
+        else -> SelinuxPolicyVerdict.CLEAN
+    }
+
+    /**
+     * Stock Android policy is compiled with `--handle-unknown deny` (deny_unknown=1). Magisk's
+     * magiskpolicy historically recompiles with handle_unknown=allow (deny_unknown=0) so its
+     * injected rules over unknown classes do not get denied. deny_unknown != 1 is therefore a
+     * custom-policy signal. version!=1 means we do not understand the page — treat as unknown.
+     */
+    fun selinuxDenyUnknownAnomaly(s: SelinuxStatus): Boolean = s.version == 1 && s.denyUnknown != 1
+
+    /** SELinux type/context tokens that only a root/hooking framework adds to the policy. */
+    private val SELINUX_ROOT_TYPES = listOf(
+        "magisk", "ksu", "apatch", "kpatch", "zygisk", "zygiskd", "lsposed", "xposed",
+    )
+
+    /**
+     * Scan a readable SELinux policy blob (or an `seinfo`/context dump) for type names that only
+     * exist when a root framework patched the policy. Matched as whole tokens so "ksu" does not
+     * hit unrelated bytes. Clean policies contain none of these.
+     */
+    fun policyBlobRootTypes(blob: String): List<String> =
+        SELINUX_ROOT_TYPES.filter { containsToken(blob, it) }.distinct()
+
+    /** SELinux contexts to probe for existence against the loaded policy (security_check_context). */
+    val SELINUX_ROOT_CONTEXTS: List<String> = listOf(
+        "u:r:magisk:s0",
+        "u:object_r:magisk_file:s0",
+        "u:r:ksu:s0",
+        "u:object_r:ksu_file:s0",
+        "u:r:apatch:s0",
+        "u:object_r:apatch_file:s0",
+        "u:object_r:lsposed_file:s0",
+        "u:object_r:xposed_file:s0",
+        "u:object_r:xposed_data:s0",
+    )
 }

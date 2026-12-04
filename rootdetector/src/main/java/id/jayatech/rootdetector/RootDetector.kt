@@ -80,6 +80,7 @@ object RootDetector {
             FileSystemDetector(context, props),
             PropsDetector(context, props),
             MountDetector(context, props),
+            SELinuxPolicyDetector(context, props),
             NativeDetector(context, props),
             IntegrityDetector(context, props),
             SelfIntegrityDetector(context, props),
