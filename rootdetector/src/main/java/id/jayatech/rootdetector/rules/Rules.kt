@@ -312,46 +312,19 @@ internal object Rules {
     }.map { it.trim() }
 
     /**
-     * /proc/self/maps lines for an **anonymous writable+executable** region — a W^X violation.
-     * Modern Frida (16.x) injects its agent as an anonymous mapping with no "frida"/"gum" name, so
-     * [fridaMapsLines] misses it; but the agent still needs rwx memory to run its generated code.
-     *
-     * FALSE-POSITIVE guard: match ONLY lines with exactly 5 columns (no pathname AND no "[label]"),
-     * inode 0, and perms "?wx?". This excludes:
-     *  - file-backed rwx relocation segments (libc.so/libandroid_runtime.so GOT) — they have a path,
-     *  - ART/Dalvik JIT caches — they are labelled "[anon:dalvik-...]" (6th column present).
-     * Measured: a clean Android 11 app has 0 of these; a Frida-injected one has >=1.
-     */
-    fun anonymousExecWritableMaps(lines: List<String>): List<String> = lines.mapNotNull { raw ->
-        val line = raw.trim()
-        val cols = line.split(Regex("\\s+"))
-        if (cols.size != 5) return@mapNotNull null          // 6+ columns => has a pathname or [label]
-        val perms = cols[1]
-        if (perms.length >= 3 && perms[1] == 'w' && perms[2] == 'x' && cols[4] == "0") line else null
-    }
-
-    /**
      * Well-known TCP ports of on-device instrumentation / debug servers, probed on 127.0.0.1.
      * An app can *connect* to loopback even on Android 10+ where it may not *read* /proc/net/tcp,
-     * so a successful connect catches a server the port-table scan cannot — and it works even when
+     * so a successful connect catches a server the port-table scan cannot, and it works even when
      * the server binary was renamed (the port is what the tool defaults to, not the file name).
+     * All of these ports are tool-exclusive, so a successful connect is a low-false-positive signal.
      */
     val DEBUG_SERVER_PORTS: Map<Int, String> = linkedMapOf(
-        27042 to "Frida",                 // frida-server D-Bus (default)
-        27043 to "Frida",                 // frida alternate
-        23946 to "IDA Pro android_server",// IDA remote debugger stub
-        23000 to "IDA Pro android_server",// IDA alternate
+        27042 to "Frida",                  // frida-server D-Bus (default)
+        27043 to "Frida",                  // frida alternate
+        23946 to "IDA Pro android_server", // IDA remote debugger stub (default)
+        23000 to "IDA Pro android_server", // IDA alternate
+        5039 to "gdbserver",               // gdbserver / gdb remote stub (default)
     )
-
-    /**
-     * True if [reply] from a freshly-connected socket looks like a D-Bus auth handshake — the
-     * protocol Frida speaks. Used to upgrade a bare open-port hit to a confirmed-Frida one.
-     */
-    fun looksLikeDbusAuth(reply: String): Boolean {
-        val r = reply.uppercase()
-        return r.contains("REJECTED") || r.contains("OK ") || r.startsWith("OK") ||
-            r.contains("DATA") || r.contains("AGREE_UNIX_FD") || r.contains("EXTERNAL")
-    }
 
     // -------------------------------------------------------------------------
     // Device-safety axis: accessibility abuse, remote access / screen share, MITM.

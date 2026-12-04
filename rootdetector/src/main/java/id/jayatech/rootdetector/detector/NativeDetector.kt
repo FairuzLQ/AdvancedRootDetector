@@ -127,20 +127,6 @@ internal class NativeDetector(context: Context, props: PropSnapshot = PropSnapsh
             )
         }
 
-        // Frida agent byte-signature in anonymous/non-system executable memory — catches a
-        // renamed or anonymously-mapped Frida 16 agent that the name-based maps scan misses.
-        byPrefix["FRIDA_MEM"]?.takeIf { it.isNotEmpty() }?.let {
-            findings += RootIndicator(
-                id = "native_frida_mem",
-                category = DetectorCategory.DEBUG,
-                title = "[Native] Frida Signature in Memory",
-                detail = "A Frida/Gum byte-signature is present in an injected executable memory region — " +
-                    "proves Frida instrumentation regardless of the frida-server's name or TCP port.",
-                risk = RiskLevel.CRITICAL,
-                evidence = it.take(6)
-            )
-        }
-
         // Ghost libraries (manually mmap'd, bypass linker)
         byPrefix["GHOST_LIB"]?.takeIf { it.isNotEmpty() }?.let {
             findings += RootIndicator(
