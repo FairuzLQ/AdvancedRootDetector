@@ -330,6 +330,29 @@ internal object Rules {
         if (perms.length >= 3 && perms[1] == 'w' && perms[2] == 'x' && cols[4] == "0") line else null
     }
 
+    /**
+     * Well-known TCP ports of on-device instrumentation / debug servers, probed on 127.0.0.1.
+     * An app can *connect* to loopback even on Android 10+ where it may not *read* /proc/net/tcp,
+     * so a successful connect catches a server the port-table scan cannot — and it works even when
+     * the server binary was renamed (the port is what the tool defaults to, not the file name).
+     */
+    val DEBUG_SERVER_PORTS: Map<Int, String> = linkedMapOf(
+        27042 to "Frida",                 // frida-server D-Bus (default)
+        27043 to "Frida",                 // frida alternate
+        23946 to "IDA Pro android_server",// IDA remote debugger stub
+        23000 to "IDA Pro android_server",// IDA alternate
+    )
+
+    /**
+     * True if [reply] from a freshly-connected socket looks like a D-Bus auth handshake — the
+     * protocol Frida speaks. Used to upgrade a bare open-port hit to a confirmed-Frida one.
+     */
+    fun looksLikeDbusAuth(reply: String): Boolean {
+        val r = reply.uppercase()
+        return r.contains("REJECTED") || r.contains("OK ") || r.startsWith("OK") ||
+            r.contains("DATA") || r.contains("AGREE_UNIX_FD") || r.contains("EXTERNAL")
+    }
+
     // -------------------------------------------------------------------------
     // Device-safety axis: accessibility abuse, remote access / screen share, MITM.
     // These describe a user in danger (scam / fraud), not a rooted OS, so they are scored

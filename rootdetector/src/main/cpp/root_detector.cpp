@@ -87,26 +87,14 @@ static std::vector<std::string> find_anonymous_rwx_mappings() {
 
     std::string line;
     while (std::getline(maps, line)) {
-        if (line.size() < 18) continue;
+        // Address width varies (8–12+ hex digits on arm64), so perms must be PARSED,
+        // not read at a fixed offset — the old substr(18,4) missed every 64-bit mapping.
+        std::string perms = sig::maps_perms(line);
+        if (perms.size() < 3 || perms[1] != 'w' || perms[2] != 'x') continue;  // writable+executable
 
-        // Permissions are at offset 18: e.g. "rwxp"
-        const std::string& perms = line.substr(18, 4);
-        if (perms != "rwxp" && perms != "rwxs") continue;
-
-        // Check if anonymous (no file path, device=00:00)
-        if (line.find("00:00") == std::string::npos) continue;
-
-        // Inode should be 0 for anonymous
-        // Extract pathname (after 5 fields)
-        size_t pos = 0;
-        for (int f = 0; f < 5 && pos < line.size(); f++) {
-            while (pos < line.size() && line[pos] == ' ') pos++;
-            while (pos < line.size() && line[pos] != ' ') pos++;
-        }
-        while (pos < line.size() && line[pos] == ' ') pos++;
-        std::string path = (pos < line.size()) ? line.substr(pos) : "";
-
-        // Skip named ashmem (ART JIT uses named ashmem)
+        // Anonymous only: a real pathname OR a "[anon:dalvik-*]"/"[stack]" label means NOT injected.
+        // sig::maps_path returns "" only for a truly unnamed mapping (where a Frida agent lives).
+        std::string path = sig::maps_path(line);
         if (!path.empty()) continue;
 
         // Compute mapping size
@@ -121,6 +109,53 @@ static std::vector<std::string> find_anonymous_rwx_mappings() {
             char buf[128];
             snprintf(buf, sizeof(buf), "anon rwx %llx-%llx size=%llukB", start, end, size/1024);
             hits.push_back(buf);
+        }
+    }
+    return hits;
+}
+
+// =============================================================================
+// 2b. Frida-in-memory signature scan
+//     Frida 16 maps its agent as an ANONYMOUS region with no "frida"/"gum" name, so the
+//     name-based maps scan misses it. The agent code still contains distinctive Gum/Frida
+//     byte-strings, so scan readable+executable regions that are NOT backed by a signed
+//     system/app file (the app's own code lives under /data/app and is skipped, so our own
+//     "frida" literals never self-trigger). Each region is capped and only own, readable
+//     memory is touched, so this cannot fault.
+// =============================================================================
+
+static std::vector<std::string> scan_exec_memory_for_frida() {
+    std::vector<std::string> hits;
+    std::ifstream maps("/proc/self/maps");
+    if (!maps.is_open()) return hits;
+
+    static const char* const SIGS[] = {
+        "gum-js-loop", "GumScript", "frida:rpc", "frida-agent",
+        "FridaScriptEngine", "re.frida.server", "frida_agent_main", nullptr
+    };
+    std::string line;
+    int scanned = 0;
+    while (std::getline(maps, line) && scanned < 96) {
+        std::string perms = sig::maps_perms(line);
+        if (perms.size() < 3 || perms[0] != 'r' || perms[2] != 'x') continue;  // readable + executable
+        std::string path = sig::maps_path(line);
+        if (!path.empty() && sig::is_system_path(path)) continue;              // skip signed system/app code
+        if (path == "[vdso]" || path == "[vsyscall]") continue;
+
+        size_t dash = line.find('-');
+        if (dash == std::string::npos) continue;
+        unsigned long long start = strtoull(line.c_str(), nullptr, 16);
+        unsigned long long end   = strtoull(line.c_str() + dash + 1, nullptr, 16);
+        if (end <= start) continue;
+        size_t len = (size_t)(end - start);
+        if (len > 8u * 1024 * 1024) len = 8u * 1024 * 1024;                     // cap per region
+        const void* base = (const void*)(uintptr_t)start;
+        scanned++;
+        for (int i = 0; SIGS[i]; i++) {
+            if (memmem(base, len, SIGS[i], strlen(SIGS[i]))) {
+                hits.push_back(std::string(SIGS[i]) + " in exec region " + line.substr(0, dash));
+                break;
+            }
         }
     }
     return hits;
@@ -1337,6 +1372,10 @@ Java_id_jayatech_rootdetector_detector_NativeDetector_nativeScan(JNIEnv* env, jo
     // --- Anonymous RWX pages ---
     for (auto& s : find_anonymous_rwx_mappings())
         results.push_back("ANON_RWX:" + s);
+
+    // --- Frida agent byte-signatures in anonymous/non-system exec memory ---
+    for (auto& s : scan_exec_memory_for_frida())
+        results.push_back("FRIDA_MEM:" + s);
 
     // --- Ghost libraries (mmap'd without dlopen) ---
     for (auto& s : find_ghost_libraries())
