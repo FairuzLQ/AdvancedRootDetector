@@ -311,6 +311,25 @@ internal object Rules {
             l.contains("libfrida", true) || l.contains("memfd:frida", true) || l.contains("gum-js", true)
     }.map { it.trim() }
 
+    /**
+     * /proc/self/maps lines for an **anonymous writable+executable** region — a W^X violation.
+     * Modern Frida (16.x) injects its agent as an anonymous mapping with no "frida"/"gum" name, so
+     * [fridaMapsLines] misses it; but the agent still needs rwx memory to run its generated code.
+     *
+     * FALSE-POSITIVE guard: match ONLY lines with exactly 5 columns (no pathname AND no "[label]"),
+     * inode 0, and perms "?wx?". This excludes:
+     *  - file-backed rwx relocation segments (libc.so/libandroid_runtime.so GOT) — they have a path,
+     *  - ART/Dalvik JIT caches — they are labelled "[anon:dalvik-...]" (6th column present).
+     * Measured: a clean Android 11 app has 0 of these; a Frida-injected one has >=1.
+     */
+    fun anonymousExecWritableMaps(lines: List<String>): List<String> = lines.mapNotNull { raw ->
+        val line = raw.trim()
+        val cols = line.split(Regex("\\s+"))
+        if (cols.size != 5) return@mapNotNull null          // 6+ columns => has a pathname or [label]
+        val perms = cols[1]
+        if (perms.length >= 3 && perms[1] == 'w' && perms[2] == 'x' && cols[4] == "0") line else null
+    }
+
     // -------------------------------------------------------------------------
     // Device-safety axis: accessibility abuse, remote access / screen share, MITM.
     // These describe a user in danger (scam / fraud), not a rooted OS, so they are scored

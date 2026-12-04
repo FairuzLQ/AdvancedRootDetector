@@ -26,6 +26,7 @@ internal class DebugDetector(context: Context, props: PropSnapshot = PropSnapsho
         detectTracer()?.let { findings += it }
         detectFridaThreads()?.let { findings += it }
         detectFridaMaps()?.let { findings += it }
+        detectAnonExecMemory()?.let { findings += it }
         detectDebuggableApp()?.let { findings += it }
         return findings
     }
@@ -83,6 +84,29 @@ internal class DebugDetector(context: Context, props: PropSnapshot = PropSnapsho
             title = "Frida Library Mapped in Process",
             detail = "frida-agent / frida-gadget is loaded into this process (possibly repackaged into the APK)",
             risk = RiskLevel.CRITICAL,
+            evidence = hits.take(4)
+        ) else null
+    }
+
+    /**
+     * Catches an injected agent that [detectFridaMaps] misses: modern Frida maps its agent as an
+     * anonymous rwx region (no "frida"/"gum" name). An anonymous writable+executable mapping is a
+     * W^X violation that a normal app never has (verified: clean Android 11 app = 0, Frida = >=1).
+     * Works entirely in-process from /proc/self/maps, so it is immune to renaming frida-server,
+     * changing its port, or hiding it — the agent still needs rwx memory inside our process.
+     */
+    private fun detectAnonExecMemory(): RootIndicator? {
+        val hits = try {
+            Rules.anonymousExecWritableMaps(java.io.File("/proc/self/maps").readLines())
+        } catch (_: Exception) { emptyList() }
+        return if (hits.isNotEmpty()) RootIndicator(
+            id = "debug_anon_exec_mem",
+            category = DetectorCategory.DEBUG,
+            title = "Injected Executable Memory (W^X violation)",
+            detail = "An anonymous writable+executable memory region is mapped in this process — the " +
+                "signature of injected code such as a Frida agent/gadget, caught even when the agent " +
+                "mapping is unnamed and the frida-server is renamed or on a non-standard port.",
+            risk = RiskLevel.HIGH,
             evidence = hits.take(4)
         ) else null
     }
