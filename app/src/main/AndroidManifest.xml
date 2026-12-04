@@ -6,6 +6,10 @@
         tools:ignore="QueryAllPackagesPermission" />
     <!-- API 34+: lets DeviceSafetyGuard report screenshots of the app (normal permission). -->
     <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
+    <!-- Lets the Frida localhost port probe connect to 127.0.0.1:27042. Host apps that already
+         hold INTERNET (every networked/bank app) enable this check automatically; without it the
+         probe is a silent no-op. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="false"

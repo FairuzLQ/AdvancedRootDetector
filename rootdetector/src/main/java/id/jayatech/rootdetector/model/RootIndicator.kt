@@ -21,6 +21,7 @@ enum class DetectorCategory {
     EMULATOR,
     DEBUG,
     TOOLING,
+    SELINUX,         // SELinux kernel-policy tampering (live policy reload, root types in policy)
 
     // ---- Device-safety axis (not root/tamper of the OS, but the user in danger) ----
     // These never make DetectionResult.isRooted true; they feed deviceThreatScore instead.

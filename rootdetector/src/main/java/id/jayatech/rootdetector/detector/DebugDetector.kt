@@ -11,12 +11,10 @@ import id.jayatech.rootdetector.rules.Rules
 /**
  * Debugging and dynamic-instrumentation checks for THIS process:
  *  - JDWP debugger attached (Android Studio, jdb, JEB)
- *  - ptrace tracer attached (gdb/lldb, strace, frida-inject during injection)
- *  - Frida agent/gadget threads and mappings — including a gadget repackaged into the
- *    app's own /data/app lib dir, which the native maps scan skips on purpose
- *  - App running as debuggable (INFO — normal for dev builds, suspicious in release)
- *
- * Frida's TCP port is reported by NativeDetector (FRIDA_PORT); not duplicated here.
+ *  - ptrace tracer attached (gdb/lldb, strace, frida-inject, IDA android_server during attach)
+ *  - Frida agent/gadget threads and mappings (incl. a gadget repackaged into the app's lib dir)
+ *  - Anonymous W^X memory (an injected agent with no name) + loopback instrumentation ports
+ *  - App running as debuggable (INFO: normal for dev builds, suspicious in release)
  */
 internal class DebugDetector(context: Context, props: PropSnapshot = PropSnapshot()) : BaseDetector(context, props) {
 
@@ -26,8 +24,47 @@ internal class DebugDetector(context: Context, props: PropSnapshot = PropSnapsho
         detectTracer()?.let { findings += it }
         detectFridaThreads()?.let { findings += it }
         detectFridaMaps()?.let { findings += it }
+        detectDebugServerPort()?.let { findings += it }
         detectDebuggableApp()?.let { findings += it }
         return findings
+    }
+
+    /**
+     * Connect-probe the well-known loopback ports of on-device instrumentation / debug servers.
+     * NativeDetector's port check reads /proc/net/tcp, which untrusted_app cannot do on Android 10+;
+     * a loopback connect() works regardless and catches a RENAMED server (the binary name is
+     * irrelevant to the port it binds). These ports are tool-exclusive, so a successful connect is a
+     * low-false-positive signal. Requires the host app to hold INTERNET (every networked app does).
+     *
+     * Deliberately NOT a full port sweep: a frida-server both renamed AND moved to a random port
+     * while NOT attached to this app cannot be told apart from any other localhost service (Frida's
+     * TCP transport answers no probe we can send), so sweeping would only add false positives. The
+     * moment such a server attaches to hook this app, the in-process W^X / anonymous-exec-memory
+     * checks (detectAnonExecMemory, native_anon_rwx, native_frida_mem) fire regardless of its port.
+     */
+    private fun detectDebugServerPort(): RootIndicator? {
+        val evidence = Rules.DEBUG_SERVER_PORTS
+            .filter { (port, _) -> probeLoopbackPortOpen(port) }
+            .map { (port, tool) -> "$tool server listening on 127.0.0.1:$port" }
+        return if (evidence.isNotEmpty()) RootIndicator(
+            id = "debug_instrumentation_port",
+            category = DetectorCategory.DEBUG,
+            title = "Instrumentation/Debug Server Port Open",
+            detail = "A dynamic-instrumentation or remote-debug server (Frida / IDA Pro android_server / " +
+                "gdbserver) is listening on loopback: the device is under live analysis.",
+            risk = RiskLevel.HIGH,
+            evidence = evidence
+        ) else null
+    }
+
+    /** True if a TCP connect to 127.0.0.1:[port] succeeds (port open). */
+    private fun probeLoopbackPortOpen(port: Int): Boolean = try {
+        java.net.Socket().use { sock ->
+            sock.connect(java.net.InetSocketAddress("127.0.0.1", port), 350)
+            true
+        }
+    } catch (_: Exception) {
+        false // closed / unreachable / no INTERNET permission
     }
 
     private fun detectJdwpDebugger(): RootIndicator? {
@@ -50,7 +87,8 @@ internal class DebugDetector(context: Context, props: PropSnapshot = PropSnapsho
             id = "debug_tracer",
             category = DetectorCategory.DEBUG,
             title = "Process Is Being Traced (ptrace)",
-            detail = "TracerPid is non-zero — a native debugger, strace or injector is attached",
+            detail = "TracerPid is non-zero: a native debugger, strace, Frida injector or IDA " +
+                "android_server is attached",
             risk = RiskLevel.HIGH,
             evidence = listOf("TracerPid=$pid" + if (tracer.isNotEmpty()) " ($tracer)" else "")
         )

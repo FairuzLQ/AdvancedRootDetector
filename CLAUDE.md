@@ -34,6 +34,7 @@ Detector/
 | `BinaryDetector` | su binary, Magisk/KSU/APatch bins, Frida server (TCP port + file) |
 | `FileSystemDetector` | Root APKs in /system, writable /system, /data/adb contents |
 | `PropsDetector` | test-keys, ro.debuggable, ro.secure, SELinux permissive, bootloader state |
+| `SELinuxPolicyDetector` | **Kernel SELinux policy** (selinuxfs): live policy-reload counter (magiskpolicy/ksud/apd), non-stock deny_unknown, root-framework types in loaded policy (`security_check_context`) + policy blob. DenyList/Shamiko-proof — queries global kernel policy, not files/mounts/props |
 | `MountDetector` | OverlayFS on /system, rw /system, Magisk tmpfs, mount namespace diff |
 | `NativeDetector` | /proc/self/maps (native), KSU syscall 0xDEADBEEF probe, dlopen probe, libc inline-hook check (memory vs disk) |
 | `IntegrityDetector` | Hardware Key Attestation (TEE/StrongBox) boot state + bypass heuristics |
