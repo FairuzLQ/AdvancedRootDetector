@@ -1,0 +1,8 @@
+must magisk_socket
+must mount_denylist_active
+must props_bootloader
+mustnot mount_magisk_tmpfs
+mustnot mount_zygisk_lib
+mustnot mount_module_bind
+gap DenyList+Shamiko unmounted all Magisk mounts/su and hid /sbin from our namespace; only the daemon socket (/proc/net/unix) + bootloader state remain app-readable on A8.1
+gap On Android 11+ /proc/net/unix is unreadable by untrusted_app, so magisk_socket + mount_denylist_active are unavailable there; IntegrityDetector / native layer cover that case

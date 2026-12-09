@@ -1,0 +1,6 @@
+[ro.boot.verifiedbootstate]: [orange]
+[ro.build.tags]: [release-keys]
+[ro.build.version.sdk]: [27]
+[ro.debuggable]: [0]
+[ro.secure]: [1]
+[ro.secureboot.lockstate]: [unlocked]

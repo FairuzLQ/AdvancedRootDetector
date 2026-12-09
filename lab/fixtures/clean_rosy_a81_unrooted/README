@@ -1,0 +1,3 @@
+Clean (unrooted) rosy-class A8.1 counterpart to magisk28_shamiko_denylist_redmi5_a81: no Magisk daemon
+socket in /proc/net/unix, no Magisk mounts, locked/green bootloader. FP gate: mount_denylist_active and
+all Magisk mount/socket rules must stay silent (no magisk socket => cannot conclude hiding).
