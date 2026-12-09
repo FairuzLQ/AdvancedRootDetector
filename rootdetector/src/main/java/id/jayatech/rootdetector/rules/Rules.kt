@@ -182,6 +182,38 @@ internal object Rules {
     fun denyListHidden(initMounts: String, selfMounts: String): List<String> =
         DENYLIST_MARKERS.filter { initMounts.contains(it) && !selfMounts.contains(it) }
 
+    /**
+     * DenyList / Shamiko "active hiding" signal, readable entirely from OUR OWN namespace (no
+     * /proc/1, which untrusted_app is denied on Android 8+). Logic, validated on a real Magisk 28.1
+     * + Zygisk DenyList + Shamiko device (Redmi 5, A8.1):
+     *   - the Magisk daemon socket is still visible in /proc/net/unix (it is global; Shamiko hides
+     *     mounts/files/su but not the daemon socket), AND
+     *   - NO Magisk mount is visible in our own namespace (tmpfs overlay, libzygisk bind, module
+     *     binds) — they were unmounted from our process by the DenyList isolation.
+     * That combination = Magisk is running yet actively hiding its mounts from us.
+     *
+     * FALSE-POSITIVE safety:
+     *   - gated on a REAL Magisk daemon socket, so a clean (non-rooted) device never triggers it;
+     *   - only fires when the mounts are ABSENT — a normal (non-denylisted) rooted app still sees the
+     *     mounts, which raise their own indicators, so this does not double-count there.
+     * Returns the socket evidence lines when active hiding is detected, empty otherwise.
+     * (On Android 11+ /proc/net/unix is itself unreadable by untrusted_app, so this yields nothing —
+     * safe, just not available there; that case is covered by the IntegrityDetector / native layer.)
+     */
+    fun denyListActive(
+        netUnixLines: List<String>,
+        selfMountLines: List<String>,
+        mountinfoLines: List<String>,
+    ): List<String> {
+        val sockets = magiskSocketLines(netUnixLines)
+        if (sockets.isEmpty()) return emptyList()
+        val mounts = parseMounts(selfMountLines)
+        val magiskMountsVisible = magiskTmpfs(mounts).isNotEmpty() ||
+            zygiskLibMount(mounts).isNotEmpty() ||
+            mountinfoRootBinds(mountinfoLines).isNotEmpty()
+        return if (magiskMountsVisible) emptyList() else sockets.take(2)
+    }
+
     // -------------------------------------------------------------------------
     // /proc/self/maps
     // -------------------------------------------------------------------------

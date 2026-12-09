@@ -1,0 +1,7 @@
+[ro.boot.verifiedbootstate]: [green]
+[ro.boot.vbmeta.device_state]: [locked]
+[ro.secureboot.lockstate]: [locked]
+[ro.build.tags]: [release-keys]
+[ro.debuggable]: [0]
+[ro.secure]: [1]
+[ro.build.version.sdk]: [27]

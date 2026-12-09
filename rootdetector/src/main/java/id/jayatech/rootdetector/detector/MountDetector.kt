@@ -146,36 +146,34 @@ internal class MountDetector(context: Context, props: PropSnapshot = PropSnapsho
     }
 
     /**
-     * DenyList mount namespace isolation — targeted check.
+     * DenyList / Shamiko "active hiding" detection — readable entirely from OUR OWN namespace.
      *
-     * When Magisk DenyList (or Shamiko) is active for our process:
-     * - Magisk creates a new mount namespace for the app
-     * - It unmounts root-specific paths (/data/adb/magisk, /.magisk, etc.) from our namespace
-     * - These paths are still visible in PID 1's namespace (init)
+     * The previous implementation compared /proc/1/mounts to /proc/self/mounts, but untrusted_app
+     * is DENIED /proc/1 on Android 8+ (verified on a real MIUI A8.1 device), so that check could
+     * never fire in production — a false sense of security. Instead we use a signal that an app can
+     * actually read: the Magisk daemon socket stays visible in /proc/net/unix (global; Shamiko does
+     * not hide it) while all Magisk mounts are unmounted from our namespace. Magisk-running +
+     * mounts-hidden-from-us = active DenyList/Shamiko isolation. See Rules.denyListActive.
      *
-     * This is a kernel-level namespace operation, NOT a libc hook —
-     * so SYS_openat also returns ENOENT. The ONLY reliable detection is
-     * comparing PID 1's mounts against ours for root-exclusive markers.
+     * Validated on Redmi 5 (Magisk 28.1 + Zygisk DenyList + Shamiko): fires; clean device: silent.
      */
     private fun detectDenyListActive(): RootIndicator? {
-        val initContent = try {
-            java.io.File("/proc/1/mounts").readText()
-        } catch (_: Exception) { return null }
-        val selfContent = try {
-            java.io.File("/proc/self/mounts").readText()
-        } catch (_: Exception) { return null }
+        val netUnix = try { java.io.File("/proc/net/unix").readLines() } catch (_: Exception) { return null }
+        val selfMounts = try { java.io.File("/proc/self/mounts").readLines() } catch (_: Exception) { return null }
+        val mountinfo = try { java.io.File("/proc/self/mountinfo").readLines() } catch (_: Exception) { emptyList() }
 
-        val hiddenFromUs = Rules.denyListHidden(initContent, selfContent)
-
-        if (hiddenFromUs.isEmpty()) return null
+        val evidence = Rules.denyListActive(netUnix, selfMounts, mountinfo)
+        if (evidence.isEmpty()) return null
 
         return RootIndicator(
-            id = "mount_denylist",
+            id = "mount_denylist_active",
             category = DetectorCategory.MOUNT,
-            title = "Magisk DenyList Mount Isolation Detected",
-            detail = "Root mount paths visible to PID 1 are hidden from our process — DenyList is actively isolating our mount namespace",
+            title = "Magisk DenyList/Shamiko Hiding Active",
+            detail = "The Magisk daemon socket is present (daemon running) but every Magisk mount has " +
+                "been unmounted from our process namespace — DenyList/Shamiko is actively hiding root " +
+                "from this app. Read from our own namespace, so it works where /proc/1 is unreadable.",
             risk = RiskLevel.CRITICAL,
-            evidence = hiddenFromUs.map { "In /proc/1/mounts but NOT /proc/self/mounts: $it" }
+            evidence = evidence.map { "Magisk daemon socket visible, mounts hidden: $it" }
         )
     }
 

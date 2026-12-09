@@ -1,0 +1,11 @@
+Real capture: Xiaomi Redmi 5 (rosy), Android 8.1 / API 27, Magisk 28.1 + Zygisk + DenyList + Shamiko,
+with this app added to the DenyList (worst-case userspace hiding).
+
+Captured from the DENYLISTED app's own namespace:
+  mounts, mountinfo : every Magisk mount unmounted (no magisk tmpfs / libzygisk / module binds)
+  net_unix          : the Magisk daemon control socket (/sbin/.magisk/device/socket) still visible
+  getprop           : real unspoofed bootloader state (orange / unlocked)
+
+Even with Shamiko (strongest userspace hider), detection survives via magisk_socket + the new
+mount_denylist_active ("daemon running but all its mounts hidden from us") + props_bootloader.
+Regression lock for the evasion stack validated on-device.

@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.10.1] — DenyList/Shamiko active-hiding detection (fix dead /proc/1 check)
+
+`MountDetector`'s DenyList check compared `/proc/1/mounts` with `/proc/self/mounts`, but an app
+(`untrusted_app`) is denied `/proc/1` on Android 8+ (verified on a real MIUI A8.1 device) — so the
+check could never fire in production, a false sense of security.
+
+- Replaced it with **`mount_denylist_active`** (CRITICAL), read entirely from our own namespace:
+  the Magisk daemon socket is still visible in `/proc/net/unix` (Shamiko hides mounts/files/su, not
+  the daemon socket) while every Magisk mount has been unmounted from our process — Magisk running
+  with its mounts hidden from us = active DenyList/Shamiko isolation.
+- **False-positive-safe:** gated on a real Magisk daemon socket (a clean device has none) and only
+  fires when the mounts are absent (a non-denylisted rooted app still shows the mounts and raises its
+  own indicators, so no double-count). On Android 11+ `/proc/net/unix` is unreadable by
+  `untrusted_app`, so this yields nothing there — that case remains covered by hardware Key
+  Attestation and the native layer.
+- Added real-device regression fixtures (Redmi 5, Magisk 28.1 + Zygisk DenyList + Shamiko, app
+  denylisted) + a clean counterpart, and new pure-rule unit tests.
+
+Validated on-device: under Magisk DenyList + Shamiko the signal fires (score 100, rooted); a clean
+device stays silent.
+
 ## [1.10.0] — SELinux kernel-policy detector + instrumentation-server port probe
 
 Two new detection capabilities, both validated false-positive-free on a real Samsung A51 (Android 13)

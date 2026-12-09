@@ -73,6 +73,16 @@ class RuleLabTest {
             dir.textOrNull("mounts_init")?.let { init ->
                 add("mount_denylist", Rules.denyListHidden(init, l.joinToString("\n")))
             }
+            // DenyList/Shamiko active-hiding: magisk daemon socket present but magisk mounts gone
+            // from our own namespace (readable without /proc/1).
+            add(
+                "mount_denylist_active",
+                Rules.denyListActive(
+                    dir.linesOrNull("net_unix").orEmpty(),
+                    l,
+                    dir.linesOrNull("mountinfo").orEmpty(),
+                )
+            )
         }
         dir.linesOrNull("mountinfo")?.let { add("mount_module_bind", Rules.mountinfoRootBinds(it)) }
         dir.linesOrNull("maps")?.let { l ->
